@@ -45,6 +45,37 @@ function Invoke-Setup([string] $file, [string] $package) {
     return $process.ExitCode
 }
 
+function New-TranscriptFixtures {
+    foreach ($kind in 'recorded', 'imported') {
+        $day = if ($kind -eq 'recorded') { '2026-11-18' } else { '2026-11-19' }
+        $id = "${day}_090000_000"
+        $title = "Synthetic $kind review"
+        $folder = "$day-synthetic-$kind-review"
+        $record = Join-Path $syntheticHome "recordings/$id"
+        $notes = Join-Path $customNotes "meetings/$folder"
+        New-Item -ItemType Directory -Path $record, $notes | Out-Null
+        $imported = $kind -eq 'imported'
+        $words = "Preserve the $kind sample."
+        $owner = [guid]::NewGuid().ToString('N')
+        $line = @{ start = 0; end = 3; speaker = 'QA'; text = $words }
+        [IO.File]::WriteAllText("$record/meeting.json", (@{ title=$title; start=$day; source='unsorted'; imported=$imported } | ConvertTo-Json))
+        [IO.File]::WriteAllText("$record/filed.json", (@{ folder=$folder } | ConvertTo-Json))
+        [IO.File]::WriteAllText("$record/filing.json", (@{ folder=$folder; owner=$owner } | ConvertTo-Json))
+        [IO.File]::WriteAllText("$notes/.dendro-keeper-recording", $owner)
+        [IO.File]::WriteAllText("$record/transcript.json", (ConvertTo-Json -InputObject @($line)))
+        [IO.File]::WriteAllText("$record/metrics.json", (@{ audio_seconds=3 } | ConvertTo-Json))
+        if ($imported) { [IO.File]::WriteAllText("$record/import.json", '{"format":"transcript","identity":"synthetic-import"}') }
+        [IO.File]::WriteAllText("$notes/transcript.md", "[00:00:00] QA: $words")
+        [IO.File]::WriteAllText("$notes/summary.md", "Original summary for $kind.")
+        [IO.File]::WriteAllText("$notes/notes.md", "Original note for $kind.")
+        $hashes = @{}
+        foreach ($file in "$record/transcript.json", "$notes/transcript.md", "$notes/summary.md", "$notes/notes.md") {
+            $hashes[$file] = (Get-FileHash -LiteralPath $file).Hash
+        }
+        [pscustomobject]@{ Id=$id; Title=$title; Imported=$imported; Record=$record; Hashes=$hashes }
+    }
+}
+
 function Test-PreviousData([string] $executable, [switch] $workspace) {
     if ((Get-FileHash -LiteralPath $recordedAudio).Hash -cne $script:recordedHash) { throw 'Synthetic microphone recording changed.' }
     $credential = cmdkey.exe "/list:$credentialTarget" | Out-String
@@ -69,6 +100,14 @@ function Test-PreviousData([string] $executable, [switch] $workspace) {
         $headers = @{ 'X-Token' = $token }
         $meetings = Invoke-RestMethod -Uri "$origin/api/meetings" -Headers $headers -TimeoutSec 10
         if (@($meetings.meetings | Where-Object { $_.id -ceq '2026-11-20_090000_000' -and $_.title -ceq 'Synthetic upgrade meeting' }).Count -ne 1) { throw 'Synthetic meeting is not visible.' }
+        foreach ($fixture in $script:transcriptFixtures) {
+            $row = @($meetings.meetings | Where-Object { $_.id -ceq $fixture.Id })
+            if ($row.Count -ne 1 -or $row[0].title -cne $fixture.Title -or $row[0].imported -ne $fixture.Imported) { throw "Missing or incorrect transcript fixture: $($fixture.Id)" }
+            if (Get-ChildItem -LiteralPath $fixture.Record -Recurse -File -Filter '*.wav') { throw 'Transcript fixture gained an audio file.' }
+            foreach ($file in $fixture.Hashes.Keys) {
+                if ((Get-FileHash -LiteralPath $file).Hash -cne $fixture.Hashes[$file]) { throw "Upgrade changed $file." }
+            }
+        }
         $settings = Invoke-RestMethod -Uri "$origin/api/settings" -Headers $headers -TimeoutSec 10
         if ($settings.delivery_folder -ine $customNotes -or $settings.retention_days -ne 12 -or $settings.recordings_in_use -ine (Join-Path $syntheticHome 'recordings')) { throw 'Existing settings or data pointer were not used.' }
         $models = Invoke-RestMethod -Uri "$origin/api/models" -Headers $headers -TimeoutSec 10
@@ -138,6 +177,7 @@ function Install-PreviousRelease {
         $script:fixtureFile = $added[0].FullName
         $script:fixtureHash = (Get-FileHash -LiteralPath $script:fixtureFile).Hash
     }
+    if ($tag -ceq 'v0.1.5') { $script:transcriptFixtures = @(New-TranscriptFixtures) }
     $config = @'
 contributor = "synthetic"
 user_names = ["Synthetic"]
