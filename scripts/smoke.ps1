@@ -1,4 +1,4 @@
-﻿$ErrorActionPreference = 'Stop'
+ï»¿$ErrorActionPreference = 'Stop'
 $mode = $env:RELEASE_MODE
 if ($mode -cnotin @('draft', 'live')) { throw 'Mode must be draft or live.' }
 $tag = $env:RELEASE_TAG
@@ -89,7 +89,7 @@ if ((Get-FileHash -Algorithm SHA256 -LiteralPath $exe).Hash -ine $env:EXE_SHA256
 if ($upgrade) {
     $alias = Join-Path (Split-Path $exe) 'DendroKeeper.exe'
     if (-not (Test-Path -LiteralPath $alias -PathType Leaf)) { throw 'Compatibility executable missing.' }
-    Test-PreviousData $exe -workspace:($tag -in 'v0.1.2','v0.1.3')
+    Test-PreviousData $exe -workspace:($tag -in 'v0.1.2','v0.1.3','v0.1.5')
     return
 }
 $env:MEETING_CAPTURE_HOME = Join-Path $dir 'home'

@@ -20,6 +20,13 @@ if ($tag -ceq 'v0.1.2') {
     $oldPackageHash = '8d8cd29891e9351f3012b88448112ef07c14d3902d0f4ff1ac5051a41685f792'
     $oldExeHash = '3f0555f4eb328a1c61fd01443de6bf5310a434aec50690a4b7e7132dcdc3a733'
     $oldShortcut = 'Call to Mind.lnk'
+} elseif ($tag -ceq 'v0.1.5') {
+    $oldSetupUrl = 'https://github.com/toshodin/dendrokeeper-releases/releases/download/v0.1.4/CallToMind-0.1.4.0-win-x64-setup.exe'
+    $oldPackageUrl = 'https://calltomind.app/downloads/v0.1.4/CallToMind-0.1.4.0-win-x64.7z'
+    $oldSetupHash = '3d7f925a39d75ab69fbd09b74ca7421f7ce5881839544353f2f5184a76f24651'
+    $oldPackageHash = '7c7049d8425e65a432a4a164ac2b22af7d3d7f01e348796fa7dcfccc456008f6'
+    $oldExeHash = 'cb48d7a96017c28774105d129b6b16e8b6412b9f91eb3332bcaf78dd3b5feaf8'
+    $oldShortcut = 'Call to Mind.lnk'
 } elseif ($tag -cne 'v0.1.1') { throw 'Select and pin the previous release before running this upgrade.' }
 $syntheticHome = Join-Path $dir 'synthetic-data'
 $customNotes = Join-Path $dir 'custom-notes'
