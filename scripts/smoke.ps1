@@ -1,4 +1,4 @@
-ï»¿$ErrorActionPreference = 'Stop'
+﻿$ErrorActionPreference = 'Stop'
 $mode = $env:RELEASE_MODE
 if ($mode -cnotin @('draft', 'live')) { throw 'Mode must be draft or live.' }
 $tag = $env:RELEASE_TAG
