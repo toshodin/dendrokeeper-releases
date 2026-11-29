@@ -9,6 +9,7 @@ on:
         default: draft
         options:
           - draft
+          - draft-clean
           - live
       tag:
         description: Release tag, for example v0.1.0
@@ -36,7 +37,7 @@ env:
   PACKAGE_SHA512: ${{ inputs.package_sha512 }}
 jobs:
   draft:
-    if: inputs.mode == 'draft'
+    if: inputs.mode == 'draft' || inputs.mode == 'draft-clean'
     permissions:
       contents: write
     runs-on: windows-latest
