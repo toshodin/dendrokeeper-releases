@@ -20,6 +20,13 @@ if ($tag -ceq 'v0.1.2') {
     $oldPackageHash = '8d8cd29891e9351f3012b88448112ef07c14d3902d0f4ff1ac5051a41685f792'
     $oldExeHash = '3f0555f4eb328a1c61fd01443de6bf5310a434aec50690a4b7e7132dcdc3a733'
     $oldShortcut = 'Call to Mind.lnk'
+} elseif ($tag -ceq 'v0.1.5') {
+    $oldSetupUrl = 'https://github.com/toshodin/dendrokeeper-releases/releases/download/v0.1.4/CallToMind-0.1.4.0-win-x64-setup.exe'
+    $oldPackageUrl = 'https://calltomind.app/downloads/v0.1.4/CallToMind-0.1.4.0-win-x64.7z'
+    $oldSetupHash = '3d7f925a39d75ab69fbd09b74ca7421f7ce5881839544353f2f5184a76f24651'
+    $oldPackageHash = '7c7049d8425e65a432a4a164ac2b22af7d3d7f01e348796fa7dcfccc456008f6'
+    $oldExeHash = 'cb48d7a96017c28774105d129b6b16e8b6412b9f91eb3332bcaf78dd3b5feaf8'
+    $oldShortcut = 'Call to Mind.lnk'
 } elseif ($tag -cne 'v0.1.1') { throw 'Select and pin the previous release before running this upgrade.' }
 $syntheticHome = Join-Path $dir 'synthetic-data'
 $customNotes = Join-Path $dir 'custom-notes'
@@ -36,6 +43,37 @@ Remove-Item Env:MEETING_CAPTURE_HOME -ErrorAction SilentlyContinue
 function Invoke-Setup([string] $file, [string] $package) {
     $process = Start-Process -FilePath $file -ArgumentList @('/S', "--package-file=`"$package`"") -Wait -PassThru -WindowStyle Hidden
     return $process.ExitCode
+}
+
+function New-TranscriptFixtures {
+    foreach ($kind in 'recorded', 'imported') {
+        $day = if ($kind -eq 'recorded') { '2026-11-18' } else { '2026-11-19' }
+        $id = "${day}_090000_000"
+        $title = "Synthetic $kind review"
+        $folder = "$day-synthetic-$kind-review"
+        $record = Join-Path $syntheticHome "recordings/$id"
+        $notes = Join-Path $customNotes "meetings/$folder"
+        New-Item -ItemType Directory -Path $record, $notes | Out-Null
+        $imported = $kind -eq 'imported'
+        $words = "Preserve the $kind sample."
+        $owner = [guid]::NewGuid().ToString('N')
+        $line = @{ start = 0; end = 3; speaker = 'QA'; text = $words }
+        [IO.File]::WriteAllText("$record/meeting.json", (@{ title=$title; start=$day; source='unsorted'; imported=$imported } | ConvertTo-Json))
+        [IO.File]::WriteAllText("$record/filed.json", (@{ folder=$folder } | ConvertTo-Json))
+        [IO.File]::WriteAllText("$record/filing.json", (@{ folder=$folder; owner=$owner } | ConvertTo-Json))
+        [IO.File]::WriteAllText("$notes/.dendro-keeper-recording", $owner)
+        [IO.File]::WriteAllText("$record/transcript.json", (ConvertTo-Json -InputObject @($line)))
+        [IO.File]::WriteAllText("$record/metrics.json", (@{ audio_seconds=3 } | ConvertTo-Json))
+        if ($imported) { [IO.File]::WriteAllText("$record/import.json", '{"format":"transcript","identity":"synthetic-import"}') }
+        [IO.File]::WriteAllText("$notes/transcript.md", "[00:00:00] QA: $words")
+        [IO.File]::WriteAllText("$notes/summary.md", "Original summary for $kind.")
+        [IO.File]::WriteAllText("$notes/notes.md", "Original note for $kind.")
+        $hashes = @{}
+        foreach ($file in "$record/transcript.json", "$notes/transcript.md", "$notes/summary.md", "$notes/notes.md") {
+            $hashes[$file] = (Get-FileHash -LiteralPath $file).Hash
+        }
+        [pscustomobject]@{ Id=$id; Title=$title; Imported=$imported; Record=$record; Hashes=$hashes }
+    }
 }
 
 function Test-PreviousData([string] $executable, [switch] $workspace) {
@@ -62,6 +100,14 @@ function Test-PreviousData([string] $executable, [switch] $workspace) {
         $headers = @{ 'X-Token' = $token }
         $meetings = Invoke-RestMethod -Uri "$origin/api/meetings" -Headers $headers -TimeoutSec 10
         if (@($meetings.meetings | Where-Object { $_.id -ceq '2026-11-20_090000_000' -and $_.title -ceq 'Synthetic upgrade meeting' }).Count -ne 1) { throw 'Synthetic meeting is not visible.' }
+        foreach ($fixture in $script:transcriptFixtures) {
+            $row = @($meetings.meetings | Where-Object { $_.id -ceq $fixture.Id })
+            if ($row.Count -ne 1 -or $row[0].title -cne $fixture.Title -or $row[0].imported -ne $fixture.Imported) { throw "Missing or incorrect transcript fixture: $($fixture.Id)" }
+            if (Get-ChildItem -LiteralPath $fixture.Record -Recurse -File -Filter '*.wav') { throw 'Transcript fixture gained an audio file.' }
+            foreach ($file in $fixture.Hashes.Keys) {
+                if ((Get-FileHash -LiteralPath $file).Hash -cne $fixture.Hashes[$file]) { throw "Upgrade changed $file." }
+            }
+        }
         $settings = Invoke-RestMethod -Uri "$origin/api/settings" -Headers $headers -TimeoutSec 10
         if ($settings.delivery_folder -ine $customNotes -or $settings.retention_days -ne 12 -or $settings.recordings_in_use -ine (Join-Path $syntheticHome 'recordings')) { throw 'Existing settings or data pointer were not used.' }
         $models = Invoke-RestMethod -Uri "$origin/api/models" -Headers $headers -TimeoutSec 10
@@ -131,6 +177,7 @@ function Install-PreviousRelease {
         $script:fixtureFile = $added[0].FullName
         $script:fixtureHash = (Get-FileHash -LiteralPath $script:fixtureFile).Hash
     }
+    if ($tag -ceq 'v0.1.5') { $script:transcriptFixtures = @(New-TranscriptFixtures) }
     $config = @'
 contributor = "synthetic"
 user_names = ["Synthetic"]
